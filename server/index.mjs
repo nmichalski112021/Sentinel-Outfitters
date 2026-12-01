@@ -341,6 +341,7 @@ app.get("/robots.txt", (req, res) => {
   res.type("text/plain").send(`User-agent: *
 Allow: /
 Disallow: /cart.html
+Disallow: /cart
 Disallow: /success.html
 Disallow: /product.html
 
@@ -444,7 +445,7 @@ const shopVariants = {
   }
 };
 
-app.get("/shop.html", (req, res) => {
+function sendShopPage(req, res) {
   const post = String((req.query && req.query.post) || "");
   if (post && !Object.prototype.hasOwnProperty.call(shopVariants, post)) {
     return res.redirect(301, "https://sentinel-outfitters.com/shop.html");
@@ -475,7 +476,9 @@ app.get("/shop.html", (req, res) => {
     );
   }
   res.type("html").send(html);
-});
+}
+
+app.get(["/shop", "/shop.html"], sendShopPage);
 
 // Clean product URLs for all current + future SKUs: /products/:id
 // SSR unique title/meta/canonical/body so crawlers are not served the shared shop shell.
@@ -522,8 +525,18 @@ app.get("/product.html", (req, res, next) => {
 });
 
 // Policy pages on clean URLs, plus redirects from the old/guessable paths.
-// Extensionless content aliases (serve HTML, same pattern as /returns).
-app.get("/glare-guide", (req, res) => res.type("html").send(readPage(root, "glare-guide.html")));
+// Extensionless content aliases (serve HTML, same pattern as /glare-guide and /returns).
+// Canonicals and the sitemap stay on the .html URLs (or the policy clean URLs).
+const htmlAliases = {
+  "/glare-guide": "glare-guide.html",
+  "/killflash": "killflash.html",
+  "/about": "about.html",
+  "/contact": "contact.html",
+  "/cart": "cart.html"
+};
+for (const [path, file] of Object.entries(htmlAliases)) {
+  app.get(path, (req, res) => res.type("html").send(readPage(root, file)));
+}
 
 const policyPages = { "/returns": "returns.html", "/privacy": "privacy.html", "/terms": "terms.html" };
 for (const [path, file] of Object.entries(policyPages)) {
