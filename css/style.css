@@ -125,7 +125,7 @@ header {
   object-position: center;
   border-radius: 2px;
   border: 1px solid var(--bronze);
-  background: transparent;
+  background: #fffdf0;
 }
 
 .nav-brand span {
@@ -219,7 +219,7 @@ header {
 .hero-relief img {
   width: 100%;
   border: 1px solid var(--bronze);
-  background: transparent;
+  background: #fffdf0;
 }
 
 .hero-inner {
@@ -1437,7 +1437,7 @@ footer {
 .brand-mark img,
 .footer-brand img {
   object-fit: contain;
-  background: transparent;
+  background: #fffdf0;
 }
 @media (max-width: 900px) {
   .h1-full { display: none; }
