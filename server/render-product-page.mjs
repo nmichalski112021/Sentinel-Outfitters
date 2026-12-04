@@ -40,7 +40,7 @@ function trustChipsHtml() {
   return `<ul class="trust-chips" aria-label="Purchase details">
     <li>Free US shipping</li>
     <li>Ships in 1–2 business days</li>
-    <li><a href="/returns">Easy returns</a></li>
+    <li><a href="/returns">14-day damage/defect guarantee</a></li>
     <li>Printed in Gulfport, MS</li>
   </ul>`;
 }
