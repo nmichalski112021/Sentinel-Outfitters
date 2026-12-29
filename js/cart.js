@@ -4,7 +4,15 @@ function soReadCart() {
   try {
     const raw = localStorage.getItem(SO_CART_KEY);
     const items = raw ? JSON.parse(raw) : [];
-    return Array.isArray(items) ? items : [];
+    if (!Array.isArray(items)) return [];
+    // Browser storage can be edited by anyone, so keep only well-formed rows.
+    return items
+      .filter((item) => item && typeof item.id === "string" && /^[a-z0-9-]+$/i.test(item.id))
+      .map((item) => ({
+        id: item.id,
+        variant: typeof item.variant === "string" && /^[a-z0-9-]*$/i.test(item.variant) ? item.variant : "",
+        qty: Math.min(20, Math.max(1, Math.floor(Number(item.qty)) || 1))
+      }));
   } catch (err) {
     return [];
   }

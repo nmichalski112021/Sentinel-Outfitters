@@ -173,6 +173,36 @@ async function fulfillOrder(session, eventId) {
 }
 
 const app = express();
+// Render sits behind one proxy; this makes req.ip the real visitor address.
+app.set("trust proxy", 1);
+app.disable("x-powered-by");
+
+// Small in-memory limiter: max `limit` requests per `windowMs` per visitor IP.
+function rateLimit({ limit, windowMs }) {
+  const hits = new Map();
+  setInterval(() => {
+    const now = Date.now();
+    for (const [key, entry] of hits) if (entry.resetAt <= now) hits.delete(key);
+  }, windowMs).unref();
+  return (req, res, next) => {
+    const now = Date.now();
+    const key = req.ip || "unknown";
+    let entry = hits.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      hits.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > limit) {
+      res.setHeader("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+      return res.status(429).json({ error: "Too many requests. Please wait a minute and try again." });
+    }
+    next();
+  };
+}
+
+const checkoutLimiter = rateLimit({ limit: 10, windowMs: 60 * 1000 });
+const statusLimiter = rateLimit({ limit: 30, windowMs: 60 * 1000 });
 
 
 function securityHeaders(req, res, next) {
@@ -194,7 +224,7 @@ function securityHeaders(req, res, next) {
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "img-src 'self' data:",
@@ -328,7 +358,7 @@ app.use((req, res, next) => {
   const path = req.path;
   if (path.length > 1 && path.endsWith("/")) {
     const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-    return res.redirect(301, "https://sentinel-outfitters.com" + path.slice(0, -1) + qs);
+    return res.redirect(301, path.slice(0, -1) + qs);
   }
   next();
 });
@@ -566,10 +596,11 @@ app.use((req, res, next) => {
 
 app.use(express.static(root, { dotfiles: "deny", index: ["index.html"] }));
 
-app.post("/create-checkout-session", async (req, res) => {
+app.post("/create-checkout-session", checkoutLimiter, async (req, res) => {
   try {
     const items = Array.isArray(req.body && req.body.items) ? req.body.items : [];
     if (!items.length) return res.status(400).json({ error: "Cart is empty" });
+    if (items.length > 20) return res.status(400).json({ error: "Too many items in cart" });
     const lineItems = items.map((item) => lineItemFromCart(item, root));
     const payload = {
       mode: "payment",
@@ -611,19 +642,20 @@ app.post("/create-checkout-session", async (req, res) => {
     res.json({ url: session.url });
   } catch (err) {
     console.error("create-checkout-session failed:", err.message);
-    res.status(400).json({ error: err.message || "Could not create checkout session" });
+    res.status(400).json({ error: "Could not start checkout. Please try again." });
   }
 });
 
-app.get("/session-status", async (req, res) => {
+app.get("/session-status", statusLimiter, async (req, res) => {
   try {
     const id = req.query.session_id;
-    if (!id) return res.status(400).json({ error: "Missing session_id" });
+    if (!id || typeof id !== "string" || !/^cs_[A-Za-z0-9_]{10,200}$/.test(id)) {
+      return res.status(400).json({ error: "Missing session_id" });
+    }
     const session = await stripe.checkout.sessions.retrieve(id);
     res.json({
       status: session.status,
-      payment_status: session.payment_status,
-      customer_email: session.customer_details && session.customer_details.email
+      payment_status: session.payment_status
     });
   } catch {
     res.status(400).json({ error: "Could not load session" });
@@ -632,6 +664,14 @@ app.get("/session-status", async (req, res) => {
 
 app.use((req, res) => {
   res.status(404).type("html").send(readPage(root, "404.html"));
+});
+
+// Never show stack traces or internal details to visitors.
+app.use((err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err && err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error("Unhandled request error:", err);
+  res.status(status).json({ error: status === 500 ? "Something went wrong." : "Bad request." });
 });
 
 process.on("unhandledRejection", (err) => console.error("unhandledRejection", err));
