@@ -358,7 +358,9 @@ app.use((req, res, next) => {
   const path = req.path;
   if (path.length > 1 && path.endsWith("/")) {
     const qs = req.url.includes("?") ? req.url.slice(req.url.indexOf("?")) : "";
-    return res.redirect(301, path.slice(0, -1) + qs);
+    // Collapse leading slashes so "//host/" can't become a protocol-relative redirect off-site.
+    const target = path.slice(0, -1).replace(/^\/{2,}/, "/");
+    return res.redirect(301, target + qs);
   }
   next();
 });
